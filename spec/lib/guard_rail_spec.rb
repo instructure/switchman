@@ -47,6 +47,78 @@ module Switchman
       Shard.default.database_server.unguard!
     end
 
+    describe "#guard" do
+      let(:db) { Shard.default.database_server }
+
+      it "guards for the block and restores the stack afterwards" do
+        stack_size = ::ActiveRecord::Base.connected_to_stack.size
+        db.guard do
+          expect(::ActiveRecord::Base.current_role).to eq :secondary
+        end
+        expect(::ActiveRecord::Base.current_role).to eq :primary
+        expect(::ActiveRecord::Base.connected_to_stack.size).to eq stack_size
+      end
+
+      it "restores the stack when the block raises" do
+        stack_size = ::ActiveRecord::Base.connected_to_stack.size
+        expect { db.guard { raise "boom" } }.to raise_error("boom")
+        expect(::ActiveRecord::Base.connected_to_stack.size).to eq stack_size
+      end
+
+      it "unguards writes inside the block" do
+        db.guard do
+          expect(db).to receive(:unguard).once.and_call_original
+          User.create!
+        end
+      end
+
+      it "stays guarded until the first write" do
+        db.guard do
+          User.first
+          expect(::ActiveRecord::Base.current_role).to eq :secondary
+        end
+      end
+
+      it "reads from the primary after the first write" do
+        db.guard do
+          User.create!
+          expect(::ActiveRecord::Base.current_role).to eq :primary
+        end
+      end
+
+      it "releases on a locking read" do
+        u = User.create!
+        db.guard do
+          u.lock!
+          expect(::ActiveRecord::Base.current_role).to eq :primary
+        end
+      end
+
+      it "restores the stack afterwards" do
+        stack_size = ::ActiveRecord::Base.connected_to_stack.size
+        db.guard { User.create! }
+        expect(::ActiveRecord::Base.connected_to_stack.size).to eq stack_size
+        expect(::ActiveRecord::Base.current_role).to eq :primary
+      end
+
+      it "does not release a guard! made outside the block" do
+        db.guard!
+        db.guard { User.create! }
+        expect(::ActiveRecord::Base.current_role).to eq :secondary
+      ensure
+        db.unguard!
+      end
+
+      context "with sticky: false" do
+        it "stays guarded after a write" do
+          db.guard(sticky: false) do
+            User.create!
+            expect(::ActiveRecord::Base.current_role).to eq :secondary
+          end
+        end
+      end
+    end
+
     context "without transaction" do
       self.use_transactional_tests = false
 

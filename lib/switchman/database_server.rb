@@ -180,6 +180,23 @@ module Switchman
                                                    klasses: [::ActiveRecord::Base] }
     end
 
+    # block form of guard!. By default (sticky: true), the first write (anything
+    # that goes through unguard) ends the guard for the rest of the block, so
+    # reads after a write see it instead of a possibly lagging secondary. Pass
+    # sticky: false to stay guarded for the whole block
+    def guard(environment = :secondary, sticky: true)
+      DatabaseServer.send(:reference_role, environment)
+      frame = { shard_roles: { id.to_sym => environment },
+                klasses: [::ActiveRecord::Base],
+                sticky: }
+      ::ActiveRecord::Base.connected_to_stack << frame
+      begin
+        yield
+      ensure
+        ::ActiveRecord::Base.connected_to_stack.delete_if { |f| f.equal?(frame) }
+      end
+    end
+
     def unguard!
       ::ActiveRecord::Base.connected_to_stack << { shard_roles: { id.to_sym => :_switchman_inherit },
                                                    klasses: [::ActiveRecord::Base] }
@@ -193,6 +210,7 @@ module Switchman
         yield
       ensure
         ::ActiveRecord::Base.connected_to_stack.pop
+        release_sticky_guard
       end
     end
 
@@ -316,6 +334,13 @@ module Switchman
         end
       end
       @primary_shard_id
+    end
+
+    private
+
+    def release_sticky_guard
+      frame = ::ActiveRecord::Base.connected_to_stack.reverse_each.find { |f| f[:shard_roles]&.key?(id.to_sym) }
+      frame[:shard_roles].delete(id.to_sym) if frame&.dig(:sticky)
     end
   end
 end

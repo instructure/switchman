@@ -995,8 +995,13 @@ module Switchman
       end
 
       context "when using reload with_fallback" do
-        after do
-          # ensure we remove the cached default shard for other tests that run after this one
+        around do |example|
+          example.run
+        ensure
+          # ensure we remove the cached default shard for other tests that run after this one.
+          # this has to happen after the example's stubs are torn down; an after hook runs
+          # before them, and later after hooks that look up the default shard would cache the
+          # DefaultShard fallback again while find_by is still stubbed to raise
           Shard.remove_instance_variable(:@default)
         end
 

@@ -250,48 +250,57 @@ module Switchman
 
       schema_already_existed = false
       shard = nil
-      Shard.connection.transaction do
+      begin
         self.class.creating_new_shard = true
         DatabaseServer.send(:reference_role, :deploy)
         ::ActiveRecord::Base.connected_to(shard: self.id.to_sym, role: :deploy) do
-          shard = Shard.create!(id:,
-                                name:,
-                                database_server_id: self.id)
-          if create_statement
-            if ::ActiveRecord::Base.connection.select_value(
-              "SELECT 1 FROM pg_namespace WHERE nspname=#{::ActiveRecord::Base.connection.quote(name)}"
-            )
-              schema_already_existed = true
-              raise "This schema already exists; cannot overwrite"
-            end
-            Array(create_statement.call).each do |stmt|
-              ::ActiveRecord::Base.connection.execute(stmt)
-            end
-          end
-          if config[:adapter] == "postgresql"
-            old_proc = ::ActiveRecord::Base.connection.raw_connection.set_notice_processor {}
-          end
-          old_verbose = ::ActiveRecord::Migration.verbose
-          ::ActiveRecord::Migration.verbose = false
-
-          unless schema == false
-            shard.activate do
-              ::ActiveRecord::Base.connection.transaction(requires_new: true) do
-                ::ActiveRecord::MigrationContext.new(::ActiveRecord::Migrator.migrations_paths).migrate
+          # Shard records and the new schema are written on different
+          # connections, so each needs its own transaction, and on the deploy connection.
+          Shard.transaction do
+            shard = Shard.create!(id:,
+                                  name:,
+                                  database_server_id: self.id)
+            ::ActiveRecord::Base.connection.transaction do
+              if create_statement
+                if ::ActiveRecord::Base.connection.select_value(
+                  "SELECT 1 FROM pg_namespace WHERE nspname=#{::ActiveRecord::Base.connection.quote(name)}"
+                )
+                  schema_already_existed = true
+                  raise "This schema already exists; cannot overwrite"
+                end
+                Array(create_statement.call).each do |stmt|
+                  ::ActiveRecord::Base.connection.execute(stmt)
+                end
               end
+              if config[:adapter] == "postgresql"
+                old_proc = ::ActiveRecord::Base.connection.raw_connection.set_notice_processor {}
+              end
+              old_verbose = ::ActiveRecord::Migration.verbose
+              ::ActiveRecord::Migration.verbose = false
 
-              ::ActiveRecord::Base.descendants.reject do |m|
-                m <= UnshardedRecord || !m.table_exists?
-              end.each(&:define_attribute_methods)
+              unless schema == false
+                shard.activate do
+                  ::ActiveRecord::MigrationContext.new(::ActiveRecord::Migrator.migrations_paths).migrate
+                end
+              end
+            ensure
+              ::ActiveRecord::Migration.verbose = old_verbose
+              ::ActiveRecord::Base.connection.raw_connection.set_notice_processor(&old_proc) if old_proc
             end
           end
-        ensure
-          ::ActiveRecord::Migration.verbose = old_verbose
-          ::ActiveRecord::Base.connection.raw_connection.set_notice_processor(&old_proc) if old_proc
+        end
+
+        unless schema == false
+          shard.activate do
+            ::ActiveRecord::Base.descendants.reject do |m|
+              m <= UnshardedRecord || !m.table_exists?
+            end.each(&:define_attribute_methods)
+          end
         end
         shard
       rescue
-        shard&.destroy
+        # the transactions rolled back the record and schema; this only matters
+        # if a custom create_statement did something non-transactional
         shard&.drop_database rescue nil unless schema_already_existed
         raise
       ensure

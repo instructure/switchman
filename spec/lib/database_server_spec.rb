@@ -47,6 +47,30 @@ module Switchman
         end
       end
 
+      context "without transactional tests" do
+        self.use_transactional_tests = false
+
+        it "leaves no shard record or schema behind when migrations fail" do
+          db = DatabaseServer.create(Shard.default.database_server.config)
+          name = "failed_migration_shard"
+          context = instance_double(::ActiveRecord::MigrationContext)
+          allow(::ActiveRecord::MigrationContext).to receive(:new).and_return(context)
+          allow(context).to receive(:migrate) do
+            ::ActiveRecord::Base.connection.execute("CREATE TABLE half_migrated (id int)")
+            raise "migration failed"
+          end
+          begin
+            expect { db.create_new_shard(name:) }.to raise_error("migration failed")
+            expect(Shard.where(name:)).not_to exist
+            expect(Shard.connection.select_value("SELECT 1 FROM pg_namespace WHERE nspname='#{name}'")).to be_nil
+          ensure
+            Shard.connection.execute("DROP SCHEMA IF EXISTS #{name} CASCADE")
+            Shard.where(name:).delete_all
+            db.destroy
+          end
+        end
+      end
+
       it "does not use a temp name" do
         db = DatabaseServer.create(Shard.default.database_server.config)
         expect(Shard).to receive(:create!) do |hash|

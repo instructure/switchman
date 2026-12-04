@@ -2,7 +2,7 @@
 
 source "http://rubygems.org"
 
-plugin "bundler-multilock", "~> 2.0.0.beta7"
+plugin "bundler-multilock", "~> 2.0"
 return unless Plugin.loaded?("bundler-multilock")
 
 gemspec

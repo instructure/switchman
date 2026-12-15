@@ -647,6 +647,13 @@ module Switchman
             expect(u2.association(:roots)).to be_loaded
             expect(u2.roots.to_a).to eq [r]
           end
+
+          it "preloads has_and_belongs_to_many associations on another shard" do
+            face = @shard1.activate { Face.create! }
+            appendage = @shard1.activate { Appendage.create!(faces: [face]) }
+
+            expect(Appendage.where(id: appendage).preload(:faces).take.faces).to eq [face]
+          end
         end
 
         describe "polymorphic associations" do

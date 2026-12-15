@@ -5,6 +5,7 @@ class Appendage < ApplicationRecord
   has_many :digits
 
   has_many :features, as: :owner
+  has_and_belongs_to_many :faces
 
   scope :has_no_value, -> { where(value: nil) }
   scope :has_value, -> { where.not(appendages: { value: nil }) }

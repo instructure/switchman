@@ -25,6 +25,9 @@ Rails/DynamicFindBy:
 Rails/FindBy:
   Exclude:
     - spec/**/*.rb
+Rails/HasAndBelongsToMany:
+  Exclude:
+    - spec/**/*.rb
 Rails/HasManyOrHasOneDependent:
   Enabled: false
 Rails/SkipsModelValidations:

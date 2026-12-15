@@ -95,6 +95,20 @@ module Switchman
 
       ::ActiveRecord::Associations::Builder::Association.extensions << Extension
 
+      module Builder
+        module HasAndBelongsToMany
+          # significant change:
+          #   * give the join model's left_side belongs_to the owner's real foreign key
+          #     (Rails leaves it as left_side_id), so sharded_column? sees it holds ids
+          def through_model
+            super.tap do |join_model|
+              foreign_key = options[:foreign_key]&.to_s || lhs_model.model_name.to_s.foreign_key
+              join_model.add_left_association(:left_side, anonymous_class: lhs_model, foreign_key:)
+            end
+          end
+        end
+      end
+
       module Preloader
         module Association
           # significant changes:

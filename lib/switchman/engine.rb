@@ -38,6 +38,9 @@ module Switchman
 
         ::ActiveRecord::Associations::Association.prepend(ActiveRecord::Associations::Association)
         ::ActiveRecord::Associations::BelongsToAssociation.prepend(ActiveRecord::Associations::BelongsToAssociation)
+        ::ActiveRecord::Associations::Builder::HasAndBelongsToMany.prepend(
+          ActiveRecord::Associations::Builder::HasAndBelongsToMany
+        )
         ::ActiveRecord::Associations::CollectionProxy.include(ActiveRecord::Associations::CollectionProxy)
 
         ::ActiveRecord::Associations::Preloader::Association.prepend(ActiveRecord::Associations::Preloader::Association)
